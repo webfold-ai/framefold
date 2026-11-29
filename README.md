@@ -1,14 +1,42 @@
-# Framefold
+# framefold
 
-Rendering a short video from a web layout can mean opening a browser for every frame. That adds work and makes each render harder to run at scale. Framefold draws supported layouts directly into video frames and sends them to an encoder.
+A Rust program that draws HTML and CSS compositions into video frames and encodes them to MP4, without opening a browser.
 
-This is an early renderer. It supports its own bounded HTML and CSS path, timeline handling, text and shapes. It is not a general browser or a pixel-perfect replacement for every web page. No comparative speed or memory result is published here yet.
+## Status
 
-## Try it
+Early (version 0.1.0). Not published on crates.io. It supports its own bounded subset of HTML and CSS, timeline handling, text and shapes. It is not a general browser and does not match every web page pixel for pixel. No speed or memory comparison is published. The commands below are the ones the binary defines. They were not run for this README, so treat them as not verified here.
+
+## What it does
+
+A composition is a folder with an HTML layout, CSS, fonts and an optional timeline script. Framefold parses the layout, lays out the text, paints each frame into an RGBA canvas, and passes the frames to an encoder to make a video. Rendering a short clip from a web layout normally means driving a browser for every frame. Framefold does the drawing itself instead.
+
+The text layout comes from the `ruler` crate, and the video encoding comes from the `transcode` crate. Both are git dependencies. Framefold reads WOFF2 fonts, with a Brotli decoder from the `brotli` crate. An optional feature (`rquickjs`) runs a composition's own timeline script in an embedded JavaScript engine so that its animation times can be read. Everything except timeline extraction works without that feature.
+
+The `framefold` binary runs the renderer as a separate process, so a failed render costs one job and not the server around it. The library also exposes `Canvas` for drawing frames directly.
+
+## Quick start
 
 ```sh
 cargo run --bin framefold -- probe <composition-dir>
 cargo run --bin framefold -- render <composition-dir> <out.mp4> --fps 30 --seconds 5
 ```
 
-The library exposes `Canvas` for drawing RGBA frames. The binary uses `ruler` for text geometry and `transcode` for video encoding. See `src/lib.rs` and `src/bin/framefold.rs` for the current boundaries.
+`probe` inspects a composition. `render` writes the video. See `src/lib.rs` and `src/bin/framefold.rs` for the current limits. The `examples/` folder has small Rust programs for a card, a still image, a parity check and a redundancy check.
+
+## Scope and non-goals
+
+- It is not a browser and runs no arbitrary web page.
+- A 1080p render uses a lot of CPU and memory.
+- Only the HTML and CSS it supports are drawn. Anything else is left out or approximated.
+
+## Licence
+
+Functional Source License 1.1 with an Apache-2.0 future licence (FSL-1.1-ALv2). See `LICENSE`. This is source-available, not open source, until the future licence applies.
+
+## Attribution
+
+Uses `ruler` and `transcode` (Webfold AI crates) and the `brotli` and `rquickjs` crates. Each keeps its own licence.
+
+## Security contact
+
+There is no `SECURITY.md` in this repository yet. Report vulnerabilities privately to the repository owners by opening a private security advisory on GitHub. Do not open a public issue.
