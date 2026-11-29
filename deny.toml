@@ -51,11 +51,12 @@ allow = [
     "CC0-1.0",
     "OpenSSL",
     "Unlicense",
-    "FSL-1.1-ALv2", # Functional Source License — the Ptyktos substrate crates
-                    # framefold depends on (ruler, transcode) are FSL-1.1-ALv2;
-                    # each converts to Apache-2.0 two years after release, and
-                    # until then they are safe to ship as binaries. framefold
-                    # itself was converted to Apache-2.0 on 2026-11-29.
+    "FSL-1.1-ALv2", # Functional Source License: allowed for any crate that still declares it.
+                    # At the revisions this repository pins, its Webfold dependencies declare:
+                    # ruler = "MIT OR Apache-2.0"; transcode = no licence field (see
+                    # [licenses.private] below; its main branch declares Apache-2.0).
+                    # framefold itself moved from FSL-1.1-ALv2 to Apache-2.0 on 2026-11-29.
+                    # Remove this entry once `cargo deny check licenses` passes without it.
 ]
 confidence-threshold = 0.93
 
