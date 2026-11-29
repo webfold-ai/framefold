@@ -31,7 +31,11 @@ cargo run --bin framefold -- render <composition-dir> <out.mp4> --fps 30 --secon
 
 ## Licence
 
-Functional Source License 1.1 with an Apache-2.0 future licence (FSL-1.1-ALv2). See `LICENSE`. This is source-available, not open source, until the future licence applies.
+Apache License 2.0. See `LICENSE` for the full text.
+
+This was the Functional Source License 1.1 with an Apache-2.0 future licence (FSL-1.1-ALv2) until 2026-11-29, when the
+copyright holder converted it to Apache-2.0 under the FSL's own Grant of Future License. `CONVERSION.md` says what that
+means for the `v0.1.0` release, which remains under the FSL.
 
 ## Attribution
 

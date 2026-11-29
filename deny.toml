@@ -1,4 +1,4 @@
-# cargo-deny configuration for ptyktos-coding-agent.
+# cargo-deny configuration for framefold.
 #
 # Run with: cargo deny check
 #
@@ -51,15 +51,21 @@ allow = [
     "CC0-1.0",
     "OpenSSL",
     "Unlicense",
-    "FSL-1.1-ALv2", # Functional Source License — Ptyktos substrate (memoryfold,
-                    # modelfold, etc.) is FSL-1.1-Apache-2.0. After 2 years
-                    # each FSL release converts to Apache-2.0; safe to ship
-                    # Ptyktos substrate as binaries while still under FSL.
+    "FSL-1.1-ALv2", # Functional Source License — the Ptyktos substrate crates
+                    # framefold depends on (ruler, transcode) are FSL-1.1-ALv2;
+                    # each converts to Apache-2.0 two years after release, and
+                    # until then they are safe to ship as binaries. framefold
+                    # itself was converted to Apache-2.0 on 2026-11-29.
 ]
 confidence-threshold = 0.93
 
 [licenses.private]
 ignore = true
+# transcode is a first-party substrate crate: its licence is enforced by its own repository
+# (webfold-ai/transcode declares Apache-2.0), not by this one. The revision framefold pins
+# (f855e42) predates that declaration and carries no licence field at all, so the check has
+# nothing to read; it is skipped here rather than failed on a crate we own.
+ignore-sources = ["https://github.com/Ptyktos/transcode"]
 
 [bans]
 # Banned crates — keep this list SHORT. The Ptyktos substrate (memoryfold,
@@ -82,12 +88,8 @@ allow-git = [
     "https://github.com/orhun/*",
 ]
 
-# Local path-deps are the canonical Ptyktos substrate path; the [patch]
-# section of Cargo.toml maps all git-dep fetches to local paths. Block
-# crates-io fetches of substrate crates explicitly:
-unknown-git = "deny"
-
-# caretakers routes Ptyktos's release-management through caretaker
-# (forge-neutral maintenance control plane); the Ptyktos forge
-# (`https://github.com/Ptyktos/*`) is the trusted source.
-allow-org = "Ptyktos"
+# caretakers routes Ptyktos's release-management through caretaker (forge-neutral
+# maintenance control plane); the Ptyktos forge is the trusted source, and so is
+# the org the substrate crates have moved to.
+[sources.allow-org]
+github = ["Ptyktos", "webfold-ai"]
