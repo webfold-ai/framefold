@@ -1,5 +1,7 @@
 # framefold
 
+![framefold](assets/social-card.png)
+
 A Rust program that draws HTML and CSS compositions into video frames and encodes them to MP4, without opening a browser.
 
 ## Status
