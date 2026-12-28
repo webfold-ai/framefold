@@ -17,7 +17,7 @@ path = "src/bin/framefold.rs"
 # stays a layout kernel and hands back geometry, not pixels.
 # The version is named as well as the revision: a git dependency with only a `rev` is a wildcard
 # to cargo-deny, and the supply-chain gate denies wildcards.
-ruler = { git = "https://github.com/Ptyktos/ruler", rev = "6994c74203641fecf16b0d7b147a950f0e1fae06", version = "0.1.0" }
+ruler = { git = "https://github.com/webfold-ai/ruler", rev = "5bf2b7c76a35fac8688c4a86e96dfd3c229768dc", version = "0.1.1", default-features = false, features = ["ttf"] }
 # WOFF2 mandates Brotli. Writing a Brotli decoder is ~2k lines of intricate spec
 # work orthogonal to compositing, so this is the one dependency framefold takes.
 # It is isolated behind woff2::to_ttf, and ruler stays zero-dep.
@@ -29,11 +29,12 @@ brotli = { version = "8", default-features = false, features = ["std"] }
 rquickjs = { version = "0.10", features = ["bindgen"], optional = true }
 # Encoding and muxing. A real dependency rather than dev-only, now that the
 # renderer ships as a runnable binary and not just a library plus tests.
-transcode = { git = "https://github.com/Ptyktos/transcode", rev = "f855e4217105863354f58c1d1c840685fff6e44b", version = "0.2.0" }
+transcode = { git = "https://github.com/webfold-ai/transcode", rev = "f855e4217105863354f58c1d1c840685fff6e44b", version = "0.2.0" }
 
 [features]
 default = ["js"]
 js = ["dep:rquickjs"]
+opentype = ["ruler/opentype"]
 
 [dev-dependencies]
 

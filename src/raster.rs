@@ -187,6 +187,30 @@ impl Transform {
     }
 }
 
+fn cubic_subdivide(
+    path: &mut Path,
+    p0: (f32, f32),
+    a: (f32, f32),
+    b: (f32, f32),
+    p3: (f32, f32),
+    depth: u8,
+) {
+    // de Casteljau bisection, exact endpoints and bounded recursion.
+    let d = |p: (f32, f32), q: (f32, f32)| ((p.0-q.0).powi(2)+(p.1-q.1).powi(2)).sqrt();
+    if depth == 8 || d(a,p0)+d(b,a)+d(p3,b)-d(p3,p0) < 0.015 {
+        path.line_to(p3.0,p3.1);
+        return;
+    }
+    let mid = |x: (f32,f32), y: (f32,f32)| ((x.0+y.0)*0.5,(x.1+y.1)*0.5);
+    let p01 = mid(p0,a);
+    let p12 = mid(a,b);
+    let p23 = mid(b,p3);
+    let p012 = mid(p01,p12);
+    let p123 = mid(p12,p23);
+    let p0123 = mid(p012,p123);
+    cubic_subdivide(path,p0,p01,p012,p0123,depth+1);
+    cubic_subdivide(path,p0123,p123,p23,p3,depth+1);
+}
 /// A shape as one or more closed polylines. Curves are flattened on the way in,
 /// so the rasterizer only ever deals with line segments.
 #[derive(Clone, Debug, Default)]
@@ -230,6 +254,70 @@ impl Path {
                 mt * mt * y0 + 2.0 * mt * t * cy + t * t * y,
             ));
         }
+    }
+
+    /// Append a cubic Bezier using bounded de Casteljau subdivision.
+    pub fn cubic_to(&mut self, a: (f32, f32), b: (f32, f32), p3: (f32, f32)) {
+        let p0 = self.current.last().copied().unwrap_or(a);
+        cubic_subdivide(self, p0, a, b, p3, 0);
+    }
+    /// Project admitted Ruler OpenType drawing commands to the existing
+    /// screen-space raster path. Keeps the exact input outline source separate
+    /// from approximate flattened coverage; no inferred glyph or source IDs.
+    #[cfg(feature = "opentype")]
+    pub fn from_outline(
+        commands: &[ruler::outline::Curve],
+        scale: f32,
+        origin_x: f32,
+        baseline_y: f32,
+    ) -> Result<Path, String> {
+        use ruler::outline::Curve;
+        const MAX_COMMANDS: usize = 65_536;
+        const MAX_VERTICES: usize = 1_048_576;
+        if commands.len() > MAX_COMMANDS || !scale.is_finite() || scale <= 0.0
+            || !origin_x.is_finite() || !baseline_y.is_finite() {
+            return Err("outline transform or command budget".into());
+        }
+        let point = |x: f32, y: f32| -> Result<(f32, f32), String> {
+            let (x,y) = (origin_x+x*scale, baseline_y-y*scale);
+            if !x.is_finite() || !y.is_finite() || x.abs()>16_777_216. || y.abs()>16_777_216. {
+                return Err("outline coordinate bound".into());
+            }
+            Ok((x,y))
+        };
+        let mut p = Path::new();
+        let mut vertices = 0usize;
+        let mut active = false;
+        for &cmd in commands {
+            let before = p.current.len();
+            match cmd {
+                Curve::Move(x,y) => {
+                    let a = point(x,y)?;
+                    p.move_to(a.0,a.1);
+                    vertices += 1;
+                    active = true;
+                }
+                Curve::Line(x,y) if active => {
+                    let a = point(x,y)?;
+                    p.line_to(a.0,a.1);
+                    vertices += p.current.len() - before;
+                }
+                Curve::Quad(a,b,x,y) if active => {
+                    let c = point(a,b)?;
+                    let e = point(x,y)?;
+                    p.quad_to(c.0,c.1,e.0,e.1);
+                    vertices += p.current.len() - before;
+                }
+                Curve::Cubic(a,b,c,d,x,y) if active => {
+                    p.cubic_to(point(a,b)?,point(c,d)?,point(x,y)?);
+                    vertices += p.current.len() - before;
+                }
+                Curve::Close if active => { p.close(); active = false; }
+                _ => return Err("outline command outside contour".into()),
+            }
+            if vertices > MAX_VERTICES { return Err("outline flattened vertex budget".into()); }
+        }
+        Ok(p)
     }
 
     /// Finish the contour in progress. Contours are implicitly closed — the

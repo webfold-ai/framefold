@@ -24,36 +24,55 @@
 //! independently and never contend.
 
 use crate::raster::{Canvas, Path, Rect, Rgba};
-use ruler::ttf::Font;
+use ruler::ttf::{Font, FontInstanceId};
 use std::cell::RefCell;
 use std::collections::HashMap;
 
 /// Distinct subpixel positions cached per glyph.
 const SUBPIXEL_BINS: usize = 4;
+const MAX_CACHE_BYTES: usize = 16 * 1024 * 1024;
+const MAX_CACHE_ENTRIES: usize = 4096;
 
 /// A rasterized glyph: an 8-bit coverage mask and where it sits relative to the
 /// pen position on the baseline.
-struct Mask {
-    w: usize,
-    h: usize,
+pub struct CoverageMask {
+    width: usize,
+    height: usize,
     /// Offset from the pen/baseline origin to the mask's top-left corner.
     left: i32,
     top: i32,
-    a: Vec<u8>,
+    coverage: Vec<u8>,
+}
+
+impl CoverageMask {
+    pub fn width(&self) -> usize {
+        self.width
+    }
+    pub fn height(&self) -> usize {
+        self.height
+    }
+    /// Tight mask offset relative to the pen and baseline, in pixels.
+    pub fn origin(&self) -> (i32, i32) {
+        (self.left, self.top)
+    }
+    /// Borrow original anti-aliased alpha, not a thresholded binary image.
+    pub fn coverage(&self) -> &[u8] {
+        &self.coverage
+    }
 }
 
 #[derive(PartialEq, Eq, Hash)]
 struct Key {
-    font: usize,
+    font: FontInstanceId,
     gid: u16,
-    /// Size in thousandths of a pixel, so 12.5px and 12.501px share an entry.
-    size_milli: u32,
+    /// Exact admitted size; unlike binning phase, no implicit size quotient.
+    size_bits: u32,
     subpixel: u8,
 }
 
 #[derive(Default)]
 struct Cache {
-    map: HashMap<Key, Option<Mask>>,
+    map: HashMap<Key, Option<CoverageMask>>,
     bytes: usize,
 }
 
@@ -78,6 +97,12 @@ pub fn draw_glyph(
     alpha: f32,
     clip: Option<Rect>,
 ) -> Result<(), String> {
+    if !size.is_finite() || !pen_x.is_finite() || !baseline_y.is_finite() || !alpha.is_finite() {
+        return Err("glyph raster: non-finite transform".into());
+    }
+    if pen_x.abs() > (i32::MAX - 8192) as f32 || baseline_y.abs() > (i32::MAX - 8192) as f32 {
+        return Err("glyph raster: position outside bounded screen coordinates".into());
+    }
     if alpha <= 0.0 || size <= 0.0 {
         return Ok(());
     }
@@ -92,9 +117,9 @@ pub fn draw_glyph(
     let origin_y = baseline_y.floor();
 
     let key = Key {
-        font: font as *const Font as usize,
+        font: font.instance_id(),
         gid,
-        size_milli: (size * 1000.0).round() as u32,
+        size_bits: size.to_bits(),
         subpixel: (bin * SUBPIXEL_BINS + bin_y) as u8,
     };
 
@@ -104,22 +129,34 @@ pub fn draw_glyph(
             let sub_x = bin as f32 / SUBPIXEL_BINS as f32;
             let sub_y = bin_y as f32 / SUBPIXEL_BINS as f32;
             let mask = rasterize(font, gid, size, sub_x, sub_y)?;
-            // Deliberately unbounded within a render.
-            //
-            // A budget with wholesale eviction was measured and made things
-            // worse on both axes: clearing and refilling churns allocations
-            // through the allocator, which raised peak RSS from 112 MB to
-            // 157 MB at four threads while also redoing rasterization work. The
-            // cache is naturally bounded by the number of distinct
-            // (glyph, size, subpixel) tuples a composition uses — a few hundred
-            // kilobytes to a few megabytes — and that ceiling is reached in the
-            // first second and then held.
-            c.bytes += mask.as_ref().map(|m| m.a.len()).unwrap_or(0) + 64;
+            // Refuse new cache admissions when the local budget is full;
+            // draw the uncached mask instead of dropping the glyph or evicting
+            // the entire warm set. The bytes figure is an admission estimate.
+            let charge = mask.as_ref().map(|m| m.coverage.len()).unwrap_or(0) + 64;
+            if c.map.len() >= MAX_CACHE_ENTRIES
+                || c.bytes
+                    .checked_add(charge)
+                    .map_or(true, |v| v > MAX_CACHE_BYTES)
+            {
+                if let Some(ref mask) = mask {
+                    blit(
+                        canvas,
+                        mask,
+                        (origin_x as i32).checked_add(mask.left).ok_or("glyph raster: x overflow")?,
+                        (origin_y as i32).checked_add(mask.top).ok_or("glyph raster: y overflow")?,
+                        color,
+                        alpha,
+                        clip,
+                    );
+                }
+                return Ok(());
+            }
+            c.bytes += charge;
             c.map.insert(
                 Key {
                     font: key.font,
                     gid,
-                    size_milli: key.size_milli,
+                    size_bits: key.size_bits,
                     subpixel: key.subpixel,
                 },
                 mask,
@@ -131,14 +168,37 @@ pub fn draw_glyph(
         blit(
             canvas,
             mask,
-            origin_x as i32 + mask.left,
-            origin_y as i32 + mask.top,
+            (origin_x as i32).checked_add(mask.left).ok_or("glyph raster: x overflow")?,
+            (origin_y as i32).checked_add(mask.top).ok_or("glyph raster: y overflow")?,
             color,
             alpha,
             clip,
         );
         Ok(())
     })
+}
+
+/// Explicit unquantized input phase for source-bound OCR/render fixtures.
+/// Unsupported glyphs are errors rather than .notdef guesses; spaces can
+/// return None. Coverage is 8-bit, using the same existing scan converter.
+/// The caller must bind the font-content digest and full source transform.
+pub fn rasterize_evidence(
+    font: &Font,
+    gid: u16,
+    size: f32,
+    sub_x: f32,
+    sub_y: f32,
+) -> Result<Option<CoverageMask>, String> {
+    if gid == 0
+        || gid >= font.num_glyphs()
+        || !size.is_finite()
+        || size <= 0.0
+        || !(0.0..1.0).contains(&sub_x)
+        || !(0.0..1.0).contains(&sub_y)
+    {
+        return Err("glyph raster: invalid evidence input".into());
+    }
+    rasterize(font, gid, size, sub_x, sub_y)
 }
 
 /// Rasterize one glyph into a tight mask at a given subpixel offset.
@@ -148,7 +208,7 @@ fn rasterize(
     size: f32,
     sub_x: f32,
     sub_y: f32,
-) -> Result<Option<Mask>, String> {
+) -> Result<Option<CoverageMask>, String> {
     let contours = font.outline(gid)?;
     if contours.is_empty() {
         return Ok(None);
@@ -159,13 +219,17 @@ fn rasterize(
     let Some(b) = path.bounds() else {
         return Ok(None);
     };
-    let left = b.x.floor() as i32;
-    let top = b.y.floor() as i32;
-    let w = (b.right().ceil() as i32 - left).max(1) as usize;
-    let h = (b.bottom().ceil() as i32 - top).max(1) as usize;
-    if w > 4096 || h > 4096 {
-        return Ok(None);
+    let bounds = [b.x.floor(), b.y.floor(), b.right().ceil(), b.bottom().ceil()];
+    if bounds.iter().any(|&v| !v.is_finite() || v < i32::MIN as f32 || v >= i32::MAX as f32) {
+        return Err("glyph raster: non-finite or overflowing mask bounds".into());
     }
+    let [left, top, right, bottom] = bounds.map(|v| v as i32);
+    let w = (i64::from(right) - i64::from(left)).max(1);
+    let h = (i64::from(bottom) - i64::from(top)).max(1);
+    if w > 4096 || h > 4096 {
+        return Err("glyph raster: mask extent exceeds 4096 pixels".into());
+    }
+    let (w, h) = (w as usize, h as usize);
 
     // Render white-on-transparent into a small canvas, then keep only alpha.
     let mut tile = Canvas::new(w as u32, h as u32);
@@ -175,13 +239,19 @@ fn rasterize(
     ));
     tile.fill_path(&shifted, Rgba::WHITE, 1.0, None);
     let a = tile.data.chunks_exact(4).map(|p| p[3]).collect();
-    Ok(Some(Mask { w, h, left, top, a }))
+    Ok(Some(CoverageMask {
+        width: w,
+        height: h,
+        left,
+        top,
+        coverage: a,
+    }))
 }
 
 /// Composite a coverage mask in a solid colour.
 fn blit(
     canvas: &mut Canvas,
-    mask: &Mask,
+    mask: &CoverageMask,
     x: i32,
     y: i32,
     color: Rgba,
@@ -192,7 +262,7 @@ fn blit(
     let ch = canvas.height as i32;
     // Clamp to the canvas and the clip up front, so the inner loop is a
     // straight walk with no per-pixel bounds tests.
-    let (mut x0, mut y0, mut x1, mut y1) = (x, y, x + mask.w as i32, y + mask.h as i32);
+    let (mut x0, mut y0, mut x1, mut y1) = (x, y, x.saturating_add(mask.width as i32), y.saturating_add(mask.height as i32));
     if let Some(c) = clip {
         x0 = x0.max(c.x.floor() as i32);
         y0 = y0.max(c.y.floor() as i32);
@@ -211,7 +281,7 @@ fn blit(
         let my = (py - y) as usize;
         for px in x0..x1 {
             let mx = (px - x) as usize;
-            let cov = mask.a[my * mask.w + mx];
+            let cov = mask.coverage[my * mask.width + mx];
             if cov == 0 {
                 continue;
             }
@@ -222,9 +292,8 @@ fn blit(
     }
 }
 
-/// Drop this thread's cache. Useful between very different workloads; the cache
-/// is otherwise bounded by the number of distinct (glyph, size, subpixel) tuples
-/// a composition actually uses, which is small.
+/// Drop this thread's cache. The admission budget limits retained mask data;
+/// a full cache draws new glyphs uncached.
 pub fn clear() {
     CACHE.with(|c| {
         let mut c = c.borrow_mut();
@@ -343,5 +412,33 @@ mod tests {
         draw_glyph(&mut c, &f, f.glyph_id('M'), 60.0, 5.0, 65.0, Rgba::BLACK, 0.5, None).unwrap();
         let darkest = c.data.chunks_exact(4).map(|p| p[0]).min().unwrap();
         assert!((110..=145).contains(&darkest), "half-alpha black on white: {darkest}");
+    }
+    #[test]
+    fn full_cache_draws_uncached_without_dropping_coverage() {
+        let Some(f) = font() else { eprintln!("skip: DejaVuSans not installed"); return; };
+        let gid = f.glyph_id('R');
+        clear();
+        CACHE.with(|c| {
+            let mut c = c.borrow_mut();
+            for n in 0..MAX_CACHE_ENTRIES {
+                c.map.insert(
+                    Key {
+                        font: f.instance_id(),
+                        gid: 0,
+                        size_bits: n as u32,
+                        subpixel: 0,
+                    },
+                    None,
+                );
+            }
+            c.bytes = MAX_CACHE_ENTRIES * 64;
+        });
+        let mut full = Canvas::new(80, 80);
+        draw_glyph(&mut full, &f, gid, 35., 10., 60., Rgba::BLACK, 1., None).unwrap();
+        assert_eq!(len(), MAX_CACHE_ENTRIES);
+        clear();
+        let mut cold = Canvas::new(80, 80);
+        draw_glyph(&mut cold, &f, gid, 35., 10., 60., Rgba::BLACK, 1., None).unwrap();
+        assert_eq!(full.data, cold.data);
     }
 }
