@@ -217,18 +217,14 @@ fn main() {
 fn report_progress(done_index: usize, total: usize) {
     use std::sync::atomic::{AtomicUsize, Ordering};
     static DONE: AtomicUsize = AtomicUsize::new(0);
-    static LAST_PCT: AtomicUsize = AtomicUsize::new(usize::MAX);
+    static LAST_PLUS_ONE: AtomicUsize = AtomicUsize::new(0);
     let _ = done_index;
     let n = DONE.fetch_add(1, Ordering::Relaxed) + 1;
     let pct = n * 100 / total.max(1);
     // Only the worker that crosses into a new percent prints it, so concurrent
     // workers do not each announce the same number.
-    if LAST_PCT
-        .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |p| {
-            (p == usize::MAX || pct > p).then_some(pct)
-        })
-        .is_ok()
-    {
+    // Store the percentage plus one so the first 0% update is observable.
+    if LAST_PLUS_ONE.fetch_max(pct + 1, Ordering::Relaxed) < pct + 1 {
         eprintln!("progress {pct} {n}/{total}");
     }
 }

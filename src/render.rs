@@ -238,6 +238,10 @@ pub fn live_frame_bytes(threads: usize, width: u32, height: u32) -> usize {
 /// structural, not an implementation detail. This turns it into a dial: say
 /// what you can spend and get the most workers that fit.
 pub fn threads_for_budget(budget_mb: usize, width: u32, height: u32) -> usize {
+    budget_with_cap(budget_mb, width, height, default_threads())
+}
+
+fn budget_with_cap(budget_mb: usize, width: u32, height: u32, cpus: usize) -> usize {
     const FIXED_MB: usize = 16;
     let frame_mb = (width as usize * height as usize * 4) / (1024 * 1024);
     // A worker costs its frame buffer, a scratch layer of the same size, and
@@ -247,7 +251,7 @@ pub fn threads_for_budget(budget_mb: usize, width: u32, height: u32) -> usize {
         .saturating_sub(FIXED_MB)
         .checked_div(per_worker)
         .unwrap_or(1)
-        .clamp(1, default_threads())
+        .clamp(1, cpus.max(1))
 }
 
 #[cfg(test)]
@@ -255,9 +259,18 @@ mod budget_tests {
     use super::*;
 
     #[test]
+    fn cpu_limit_caps_the_memory_budget() {
+        for cpus in [1, 2, 3] {
+            assert_eq!(budget_with_cap(64, 1920, 1080, cpus), cpus);
+            assert_eq!(budget_with_cap(256, 1920, 1080, cpus), cpus);
+        }
+    }
+
+    #[test]
     fn a_budget_buys_proportionally_many_workers() {
-        let small = threads_for_budget(64, 1920, 1080);
-        let large = threads_for_budget(256, 1920, 1080);
+        // Simulate enough cores to isolate memory scaling on small CI runners.
+        let small = budget_with_cap(64, 1920, 1080, 32);
+        let large = budget_with_cap(256, 1920, 1080, 32);
         assert!(large > small, "more memory should buy more workers");
         assert!(small >= 1, "always at least one worker");
     }
