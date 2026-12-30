@@ -399,7 +399,7 @@ impl Canvas {
         if pixel == [color.r; 4] {
             self.data.fill(color.r);
         } else {
-            self.data.as_mut_slice().as_chunks_mut::<4>().0.fill(pixel);
+            self.data.as_chunks_mut::<4>().0.fill(pixel);
         }
     }
 
