@@ -1,0 +1,22 @@
+<!doctype html>
+<html><head><style>
+body { margin: 0; }
+#scene { position:relative; width:320px; height:180px; background-color:#101e32; }
+#card {position:absolute;left:22px;top:20px;width:276px;height:140px;background-color:#243650;border-radius:12px;}
+#pill {position:absolute;left:40px;top:39px;width:58px;height:12px;background-color:#72e0c0;border-radius:6px;}
+#track {position:absolute;left:40px;top:110px;width:236px;height:8px;background-color:#516683;}
+#signal {position:absolute;left:40px;top:94px;width:42px;height:40px;background-color:#ffc191;border-radius:7px;}
+#mark {position:absolute;left:230px;top:38px;width:44px;height:22px;background-color:#f9fafc;}
+</style></head><body>
+<div id="scene" data-composition-id="signals" data-width="320" data-height="180" data-duration="20">
+<div id="card"></div><div id="pill"></div><div id="track"></div><div id="signal"></div><div id="mark"></div>
+</div>
+<script>
+if (typeof gsap !== "undefined") {
+ const tl=gsap.timeline({paused:true});
+ tl.fromTo("#signal",{x:0},{x:192,duration:6,ease:"none"},1);
+ tl.fromTo("#mark",{opacity:1},{opacity:0.1,duration:4,ease:"none"},8);
+ tl.fromTo("#pill",{y:0},{y:26,duration:3,ease:"none"},14);
+}
+</script>
+</body></html>

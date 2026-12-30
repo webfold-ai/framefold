@@ -24,6 +24,8 @@
 //! Work is bounded by the path's bounding box intersected with the clip and the
 //! canvas, so filling a small glyph on a 1080p canvas touches only the glyph's
 //! own rows — not the whole frame.
+#[path = "vector.rs"]
+mod vector;
 
 /// Sub-scanlines sampled per pixel row. Four is the usual quality/speed knob:
 /// it resolves a near-horizontal edge into 5 distinct levels, which is enough
