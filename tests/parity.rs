@@ -44,10 +44,13 @@ struct Fixture {
 }
 
 fn build() -> Option<Fixture> {
-    let src = std::fs::read_to_string(paths().0.join("index.html")).ok()?;
+    build_from(&paths().0)
+}
+fn build_from(dir: &std::path::Path) -> Option<Fixture> {
+    let src = std::fs::read_to_string(dir.join("index.html")).ok()?;
     let root = html::parse(&src).ok()?;
     let sheet = css::parse(&root.collect_styles());
-    let mut fonts = Fonts::load(&sheet.font_faces, &paths().0).ok()?;
+    let mut fonts = Fonts::load(&sheet.font_faces, dir).ok()?;
     if let Ok(bytes) = std::fs::read("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf") {
         if let Ok(f) = ruler::ttf::Font::parse(bytes) {
             fonts = fonts.with_fallback(f);
@@ -208,4 +211,40 @@ fn collapsing_repeat_frames_changes_nothing() {
     }
     assert!(checked > 0, "no repeats were sampled");
     eprintln!("verified {checked} claimed-identical frame pairs are bit-identical");
+}
+/// Separate from historical Glossa. The two text runs come from its pinned
+/// multi-framework pseudo-locale catalogue. Chromium supplies all references.
+#[test]
+fn glossa_catalogue() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/visual/catalogue");
+    let f = build_from(&dir).expect("catalogue composition failed to load");
+    let mut scores = vec![];
+    for frame in [1, 16, 31, 61, 91] {
+        let bytes = std::fs::read(dir.join(format!("reference/frame_{frame:06}.png"))).unwrap();
+        let want = transcode::png::decode(&bytes).unwrap();
+        let got = as_image(render_at(&f, frame));
+        if frame == 91 {
+            // The pseudo-localised line must actually paint. A moving cursor alone
+            // cannot satisfy this comparison, even if the background is identical.
+            let ink = |pixels: &[u8]| {
+                pixels
+                    .chunks_exact(4)
+                    .skip(114 * 480)
+                    .take(32 * 480)
+                    .filter(|p| p[1] > 150)
+                    .count()
+            };
+            let actual = ink(&got.pixels);
+            let expected = ink(&want.pixels);
+            assert!(
+                expected > 500 && actual.abs_diff(expected) < expected / 4,
+                "pseudo-locale ink {actual} vs {expected}"
+            );
+        }
+        let score = transcode::image::ssim::ssim(&want, &got).unwrap().value;
+        eprintln!("Glossa catalogue {frame} SSIM {score:.5}");
+        scores.push(score);
+    }
+    assert!(scores.iter().copied().fold(1., f64::min) >= WORST_FLOOR);
+    assert!(scores.iter().sum::<f64>() / scores.len() as f64 >= MEAN_FLOOR);
 }

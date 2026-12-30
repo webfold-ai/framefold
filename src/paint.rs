@@ -464,7 +464,9 @@ fn paint_text(
     let descent = font.descent(size);
     let half_leading = (line_height - (ascent + descent)) / 2.0;
     let content_top = rect.y + (b.content.y - b.rect.y) * xform.scale;
-    let baseline = content_top + half_leading + ascent;
+    // Snap the line-box offset, never the animated origin. This keeps
+    // fractional translations smooth while assigning odd leading below text.
+    let baseline = content_top + (half_leading + ascent).floor();
 
     let content_x = rect.x + (b.content.x - b.rect.x) * xform.scale;
     let content_w = b.content.w * xform.scale;

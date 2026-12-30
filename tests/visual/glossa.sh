@@ -9,7 +9,7 @@ if [[ ! -s "$comp/index.html" ]]; then
     exit 2
 fi
 comp=$(cd "$comp" && pwd -P)
-if [[ "$comp" == "$(cd "$root/tests/visual" && pwd -P)" ]] || cmp -s "$comp/index.html" "$root/tests/visual/index.html"; then
+if [[ "$comp" == "$(cd "$root/tests/visual" && pwd -P)" ]] || cmp -s "$comp/index.html" "$root/tests/visual/index.html" || cmp -s "$comp/index.html" "$root/tests/visual/catalogue/index.html"; then
     echo 'The demonstration fixture cannot serve as the historical Glossa input.' >&2
     exit 2
 fi
