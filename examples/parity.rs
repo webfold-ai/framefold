@@ -85,7 +85,7 @@ fn main() {
         .and_then(|v| v.parse::<usize>().ok())
         .unwrap_or(n.min(40));
     let step = (n / want.max(1)).max(1);
-    eprintln!("comparing {} of {n} frame pairs\n", (n + step - 1) / step);
+    eprintln!("comparing {} of {n} frame pairs\n", n.div_ceil(step));
 
     let mut scores: Vec<(usize, f64)> = Vec::new();
     for i in (0..n).step_by(step) {
