@@ -13,7 +13,7 @@
 //! supervising process can follow a long render without parsing the renderer's
 //! internals.
 
-use framefold::{css, fonts::Fonts, html, layout, paint, timeline, Canvas, Rect};
+use framefold::{css, fonts::Fonts, html, layout, paint, timeline, Rect};
 
 fn usage() -> ! {
     eprintln!(

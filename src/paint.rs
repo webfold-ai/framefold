@@ -174,10 +174,6 @@ impl Xform {
         origin: (0.0, 0.0),
     };
 
-    fn is_identity(&self) -> bool {
-        (self.scale - 1.0).abs() < 1e-4
-    }
-
     fn point(&self, x: f32, y: f32) -> (f32, f32) {
         (
             self.origin.0 + (x - self.origin.0) * self.scale,

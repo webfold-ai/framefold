@@ -21,7 +21,7 @@ fn main() {
     let secs: f32 = comp.attr("data-duration").and_then(|v| v.parse().ok()).unwrap_or(20.0);
     let fps = 30.0f32;
 
-    let boxes = layout::Builder::new(&sheet, &fonts)
+    let _boxes = layout::Builder::new(&sheet, &fonts)
         .layout(comp, Rect::new(0.0, 0.0, w as f32, h as f32))
         .expect("layout");
     let tl = timeline::extract(comp, &root.collect_inline_scripts()).expect("timeline");
