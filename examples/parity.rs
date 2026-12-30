@@ -85,7 +85,7 @@ fn main() {
         .and_then(|v| v.parse::<usize>().ok())
         .unwrap_or(n.min(40));
     let step = (n / want.max(1)).max(1);
-    eprintln!("comparing {} of {n} frame pairs\n", (n + step - 1) / step);
+    eprintln!("comparing {} of {n} frame pairs\n", n.div_ceil(step));
 
     let mut scores: Vec<(usize, f64)> = Vec::new();
     for i in (0..n).step_by(step) {
@@ -107,7 +107,11 @@ fn main() {
 
     println!("frames compared : {}", scores.len());
     println!("mean SSIM       : {mean:.4}");
-    println!("best  frame     : #{} {:.4}", sorted.last().unwrap().0, sorted.last().unwrap().1);
+    println!(
+        "best  frame     : #{} {:.4}",
+        sorted.last().unwrap().0,
+        sorted.last().unwrap().1
+    );
     println!("worst frame     : #{} {:.4}", sorted[0].0, sorted[0].1);
     println!("\nworst 8 frames (t = frame/{fps} seconds):");
     for (i, s) in sorted.iter().take(8) {

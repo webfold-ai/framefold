@@ -26,7 +26,7 @@ brotli = { version = "8", default-features = false, features = ["std"] }
 # recording stub — but the script itself is a real program (functions, loops,
 # DOM queries), so it must actually run. Optional: everything except timeline
 # extraction works without it.
-rquickjs = { version = "0.10", features = ["bindgen"], optional = true }
+rquickjs = { version = "0.15", optional = true }
 # Encoding and muxing. A real dependency rather than dev-only, now that the
 # renderer ships as a runnable binary and not just a library plus tests.
 transcode = { git = "https://github.com/Ptyktos/transcode", rev = "f855e4217105863354f58c1d1c840685fff6e44b", version = "0.2.0" }

@@ -13,7 +13,7 @@
 //! supervising process can follow a long render without parsing the renderer's
 //! internals.
 
-use framefold::{css, fonts::Fonts, html, layout, paint, timeline, Canvas, Rect};
+use framefold::{css, fonts::Fonts, html, layout, paint, timeline, Rect};
 
 fn usage() -> ! {
     eprintln!(
@@ -39,7 +39,9 @@ fn main() {
         Some(_) => "render",
         None => usage(),
     };
-    let Some(dir) = args.first().cloned() else { usage() };
+    let Some(dir) = args.first().cloned() else {
+        usage()
+    };
     let out = if cmd == "probe" {
         String::new()
     } else {
@@ -72,15 +74,23 @@ fn main() {
     let comp = root
         .find_with_attr("data-composition-id")
         .expect("no data-composition-id");
-    let w: u32 = comp.attr("data-width").and_then(|v| v.parse().ok()).unwrap_or(1920);
-    let h: u32 = comp.attr("data-height").and_then(|v| v.parse().ok()).unwrap_or(1080);
+    let w: u32 = comp
+        .attr("data-width")
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(1920);
+    let h: u32 = comp
+        .attr("data-height")
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(1080);
     let declared: f32 = comp
         .attr("data-duration")
         .and_then(|v| v.parse().ok())
         .unwrap_or(10.0);
 
     let fps = flag("--fps").unwrap_or_else(|| {
-        comp.attr("data-fps").and_then(|v| v.parse().ok()).unwrap_or(30.0)
+        comp.attr("data-fps")
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(30.0)
     });
     let seconds = flag("--seconds").unwrap_or(declared);
 
@@ -208,7 +218,6 @@ fn main() {
     );
 }
 
-
 /// Report progress on stderr, once per whole percent.
 ///
 /// A render takes tens of seconds and a supervising process needs to know it is
@@ -217,18 +226,14 @@ fn main() {
 fn report_progress(done_index: usize, total: usize) {
     use std::sync::atomic::{AtomicUsize, Ordering};
     static DONE: AtomicUsize = AtomicUsize::new(0);
-    static LAST_PCT: AtomicUsize = AtomicUsize::new(usize::MAX);
+    static LAST_PLUS_ONE: AtomicUsize = AtomicUsize::new(0);
     let _ = done_index;
     let n = DONE.fetch_add(1, Ordering::Relaxed) + 1;
     let pct = n * 100 / total.max(1);
     // Only the worker that crosses into a new percent prints it, so concurrent
     // workers do not each announce the same number.
-    if LAST_PCT
-        .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |p| {
-            (p == usize::MAX || pct > p).then_some(pct)
-        })
-        .is_ok()
-    {
+    // Store the percentage plus one so the first 0% update is observable.
+    if LAST_PLUS_ONE.fetch_max(pct + 1, Ordering::Relaxed) < pct + 1 {
         eprintln!("progress {pct} {n}/{total}");
     }
 }

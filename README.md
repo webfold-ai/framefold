@@ -46,3 +46,9 @@ Uses `ruler` and `transcode` (Webfold AI crates) and the `brotli` and `rquickjs`
 ## Security contact
 
 There is no `SECURITY.md` in this repository yet. Report vulnerabilities privately to the repository owners by opening a private security advisory on GitHub. Do not open a public issue.
+
+### Historical Glossa comparison
+
+The default parity tests use the checked-in browser fixture. Run `bash tests/visual/glossa.sh verify` separately to compare Glossa against its original Hyperframes PNGs. The script looks in the sibling `glossa/brag-output/composition` and `/var/tmp/hf-seq`, or reads `FRAMEFOLD_COMPOSITION` and `FRAMEFOLD_REFERENCE`. It rejects missing frames and the default demonstration fixture. It writes an inventory of the composition files and reference PNGs to stdout after both tests pass. Set `FRAMEFOLD_GLOSSA_MANIFEST` to a trusted inventory for an exact input check.
+
+If only the composition survives, set `HYPERFRAMES_CLI` to the reviewed hyperframes.mjs and `FRAMEFOLD_REFERENCE` to a new output path. Run `bash tests/visual/glossa.sh render` to create and test new PNGs. Record the renderer and browser versions alongside the inventory. Keep private compositions and their assets outside this public checkout.
