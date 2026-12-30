@@ -20,7 +20,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      - run: cargo check --workspace --all-targets
+      - run: cargo check --locked --workspace --all-targets
 
   test:
     name: cargo test (workspace, no network)
@@ -29,7 +29,14 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      - run: cargo test --workspace --lib
+      - run: cargo test --locked --workspace
+      - name: Glossa render throughput and memory
+        run: |
+          for n in 1 2 4; do
+            FRAME_THREADS="$n" cargo test --locked --release --test parity catalogue_throughput -- --ignored --nocapture | tee "bench-$n"
+          done
+          test "$(grep -h ^FRAMES bench-* | wc -l)" = 3
+          test "$(grep -h ^FRAMES bench-* | cut -d= -f4 | sort -u | wc -l)" = 1
       # No network tests — the upstream TS repo is git-subtree'd locally
       # for attribution only and is not exercised at runtime.
 

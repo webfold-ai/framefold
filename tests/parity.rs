@@ -228,7 +228,9 @@ fn glossa_catalogue() {
             // cannot satisfy this comparison, even if the background is identical.
             let ink = |pixels: &[u8]| {
                 pixels
-                    .chunks_exact(4)
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
                     .skip(114 * 480)
                     .take(32 * 480)
                     .filter(|p| p[1] > 150)
@@ -247,4 +249,72 @@ fn glossa_catalogue() {
     }
     assert!(scores.iter().copied().fold(1., f64::min) >= WORST_FLOOR);
     assert!(scores.iter().sum::<f64>() / scores.len() as f64 >= MEAN_FLOOR);
+}
+
+/// Run once per thread count so VmHWM belongs to a single configuration.
+/// Frame hashes cross-check work distribution. Chromium comparisons run separately.
+#[test]
+#[ignore = "release throughput benchmark"]
+fn catalogue_throughput() {
+    use std::{
+        hash::{DefaultHasher, Hash, Hasher},
+        sync::Barrier,
+        time::Instant,
+    };
+    let count: usize = std::env::var("FRAME_THREADS")
+        .unwrap_or_else(|_| "1".into())
+        .parse()
+        .unwrap();
+    assert!(matches!(count, 1 | 2 | 4));
+    let barrier = Barrier::new(count + 1);
+    let (mut hashes, elapsed) = std::thread::scope(|s| {
+        let gate = &barrier;
+        let workers: Vec<_> = (0..count)
+            .map(|i| {
+                s.spawn(move || {
+                    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                        .join("tests/visual/catalogue");
+                    let scene = build_from(&dir);
+                    gate.wait();
+                    let scene = scene.expect("build catalogue");
+                    let mut frame = Canvas::new(scene.width, scene.height);
+                    let mut out = Vec::new();
+                    for n in (i..360).step_by(count) {
+                        frame.clear(framefold::raster::Rgba::TRANSPARENT);
+                        let anim = timeline::FrameAnimator {
+                            timeline: &scene.timeline,
+                            time: (n % 90) as f32 / FPS,
+                        };
+                        paint::paint(&mut frame, &scene.boxes, &scene.fonts, &anim).unwrap();
+                        let mut hasher = DefaultHasher::new();
+                        frame.data.hash(&mut hasher);
+                        out.push((n, hasher.finish()));
+                    }
+                    out
+                })
+            })
+            .collect();
+        barrier.wait();
+        let t = Instant::now();
+        let hashes = workers
+            .into_iter()
+            .flat_map(|w| w.join().unwrap())
+            .collect::<Vec<_>>();
+        (hashes, t.elapsed().as_secs_f64())
+    });
+    hashes.sort_unstable();
+    assert_eq!(hashes.len(), 360);
+    for i in 0..360 {
+        assert_eq!(hashes[i], (i, hashes[i % 90].1));
+    }
+    assert_ne!(hashes[0].1, hashes[89].1);
+    let mut h = DefaultHasher::new();
+    hashes.hash(&mut h);
+    let status = std::fs::read_to_string("/proc/self/status").unwrap();
+    let rss = status.lines().find(|s| s.starts_with("VmHWM:")).unwrap();
+    println!(
+        "FRAMES threads={count} fps={:.1} {rss} digest={:016x}",
+        360. / elapsed,
+        h.finish()
+    );
 }

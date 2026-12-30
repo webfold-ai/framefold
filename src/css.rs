@@ -99,7 +99,9 @@ impl Selector {
     /// each earlier part must match *some* ancestor, in order. Greedy matching
     /// is correct here because descendant combinators impose no adjacency.
     fn matches(&self, path: &[&Element]) -> bool {
-        let Some(last) = path.last() else { return false };
+        let Some(last) = path.last() else {
+            return false;
+        };
         let Some((target, ancestors)) = self.parts.split_last() else {
             return false;
         };
@@ -180,7 +182,7 @@ pub fn length(v: &str, font_size: f32, basis: f32) -> Option<f32> {
         return n.trim().parse::<f32>().ok().map(|x| x / 100.0 * basis);
     }
     match v.parse::<f32>() {
-        Ok(n) if n == 0.0 => Some(0.0),
+        Ok(0.0) => Some(0.0),
         _ => None,
     }
 }
@@ -203,7 +205,11 @@ pub fn parse_color(v: &str) -> Option<crate::raster::Rgba> {
         let a = if parts.len() > 3 {
             let raw = parts[3].trim_end_matches('%');
             let f: f32 = raw.parse().ok()?;
-            let f = if parts[3].ends_with('%') { f / 100.0 } else { f };
+            let f = if parts[3].ends_with('%') {
+                f / 100.0
+            } else {
+                f
+            };
             (f.clamp(0.0, 1.0) * 255.0).round() as u8
         } else {
             255
@@ -243,7 +249,7 @@ impl Stylesheet {
 
         // Collect matching declarations, then apply in cascade order so later
         // winners simply overwrite.
-        let mut matched: Vec<((u32, u32, u32), usize, &Vec<(String, String)>)> = Vec::new();
+        let mut matched = Vec::new();
         for rule in &self.rules {
             if let Some(best) = rule
                 .selectors
@@ -279,7 +285,11 @@ impl Stylesheet {
 /// Apply one declaration, expanding the shorthands compositions use.
 fn expand_into(out: &mut HashMap<String, String>, prop: &str, value: &str) {
     let prop = prop.trim().to_ascii_lowercase();
-    let value = value.trim().trim_end_matches("!important").trim().to_string();
+    let value = value
+        .trim()
+        .trim_end_matches("!important")
+        .trim()
+        .to_string();
 
     let sides = |v: &str| -> [String; 4] {
         let parts: Vec<&str> = v.split_whitespace().collect();
@@ -424,15 +434,12 @@ fn split_top_level(src: &str, sep: char) -> Vec<String> {
     let mut quote: Option<char> = None;
     let mut cur = String::new();
     for c in src.chars() {
-        match quote {
-            Some(q) => {
-                cur.push(c);
-                if c == q {
-                    quote = None;
-                }
-                continue;
+        if let Some(q) = quote {
+            cur.push(c);
+            if c == q {
+                quote = None;
             }
-            None => {}
+            continue;
         }
         match c {
             '"' | '\'' => {
@@ -463,14 +470,11 @@ fn find_top_level(src: &str, target: char) -> Option<usize> {
     let mut depth = 0i32;
     let mut quote: Option<char> = None;
     for (i, c) in src.char_indices() {
-        match quote {
-            Some(q) => {
-                if c == q {
-                    quote = None;
-                }
-                continue;
+        if let Some(q) = quote {
+            if c == q {
+                quote = None;
             }
-            None => {}
+            continue;
         }
         match c {
             '"' | '\'' => quote = Some(c),
@@ -635,6 +639,59 @@ fn strip_comments(src: &str) -> String {
     out
 }
 
+/// Find every element matching a CSS selector, as document-order indices.
+///
+/// Indices count *all* elements in `root.descendants()` order, including
+/// `<script>` and `<style>`. Layout skips those when building boxes but still
+/// counts them, so an index means the same element on both sides — which is
+/// what lets a timeline that selected an element by CSS address the box that
+/// was laid out for it.
+pub fn query_indices(root: &Element, selector: &str) -> Vec<usize> {
+    let Some(sel) = parse_selector(selector.trim()) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    let mut path: Vec<&Element> = Vec::new();
+    let mut idx = 0usize;
+    walk_query(root, &sel, &mut path, &mut idx, &mut out);
+    out
+}
+
+fn walk_query<'a>(
+    el: &'a Element,
+    sel: &Selector,
+    path: &mut Vec<&'a Element>,
+    idx: &mut usize,
+    out: &mut Vec<usize>,
+) {
+    path.push(el);
+    let here = *idx;
+    *idx += 1;
+    if sel.matches(path) {
+        out.push(here);
+    }
+    for c in &el.children {
+        if let crate::html::Node::Element(ce) = c {
+            walk_query(ce, sel, path, idx, out);
+        }
+    }
+    path.pop();
+}
+
+/// Split a comma-separated selector list and match any of them.
+pub fn query_indices_list(root: &Element, selectors: &str) -> Vec<usize> {
+    let mut out: Vec<usize> = Vec::new();
+    for one in split_top_level(selectors, ',') {
+        for i in query_indices(root, one.trim()) {
+            if !out.contains(&i) {
+                out.push(i);
+            }
+        }
+    }
+    out.sort_unstable();
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -645,7 +702,10 @@ mod tests {
     }
 
     /// Build the ancestor path to the first element matching a predicate.
-    fn path_to<'a>(root: &'a html::Element, pred: &dyn Fn(&html::Element) -> bool) -> Vec<&'a html::Element> {
+    fn path_to<'a>(
+        root: &'a html::Element,
+        pred: &dyn Fn(&html::Element) -> bool,
+    ) -> Vec<&'a html::Element> {
         fn walk<'a>(
             e: &'a html::Element,
             pred: &dyn Fn(&html::Element) -> bool,
@@ -796,7 +856,11 @@ mod tests {
         assert_eq!(length("0.06em", 26.0, 0.0), Some(26.0 * 0.06));
         assert_eq!(length("50%", 16.0, 200.0), Some(100.0));
         assert_eq!(length("0", 16.0, 0.0), Some(0.0));
-        assert_eq!(length("12", 16.0, 0.0), None, "bare numbers are not lengths");
+        assert_eq!(
+            length("12", 16.0, 0.0),
+            None,
+            "bare numbers are not lengths"
+        );
 
         use crate::raster::Rgba;
         assert_eq!(parse_color("#0044ff"), Some(Rgba::rgb(0, 68, 255)));
@@ -805,7 +869,10 @@ mod tests {
             parse_color("rgba(0, 0, 0, 0.5)"),
             Some(Rgba::new(0, 0, 0, 128))
         );
-        assert_eq!(parse_color("#f8f8f8b3"), Some(Rgba::new(248, 248, 248, 179)));
+        assert_eq!(
+            parse_color("#f8f8f8b3"),
+            Some(Rgba::new(248, 248, 248, 179))
+        );
     }
 
     #[test]
@@ -879,57 +946,4 @@ mod tests {
             "#s4 must beat .scene"
         );
     }
-}
-
-/// Find every element matching a CSS selector, as document-order indices.
-///
-/// Indices count *all* elements in `root.descendants()` order, including
-/// `<script>` and `<style>`. Layout skips those when building boxes but still
-/// counts them, so an index means the same element on both sides — which is
-/// what lets a timeline that selected an element by CSS address the box that
-/// was laid out for it.
-pub fn query_indices(root: &Element, selector: &str) -> Vec<usize> {
-    let Some(sel) = parse_selector(selector.trim()) else {
-        return Vec::new();
-    };
-    let mut out = Vec::new();
-    let mut path: Vec<&Element> = Vec::new();
-    let mut idx = 0usize;
-    walk_query(root, &sel, &mut path, &mut idx, &mut out);
-    out
-}
-
-fn walk_query<'a>(
-    el: &'a Element,
-    sel: &Selector,
-    path: &mut Vec<&'a Element>,
-    idx: &mut usize,
-    out: &mut Vec<usize>,
-) {
-    path.push(el);
-    let here = *idx;
-    *idx += 1;
-    if sel.matches(path) {
-        out.push(here);
-    }
-    for c in &el.children {
-        if let crate::html::Node::Element(ce) = c {
-            walk_query(ce, sel, path, idx, out);
-        }
-    }
-    path.pop();
-}
-
-/// Split a comma-separated selector list and match any of them.
-pub fn query_indices_list(root: &Element, selectors: &str) -> Vec<usize> {
-    let mut out: Vec<usize> = Vec::new();
-    for one in split_top_level(selectors, ',') {
-        for i in query_indices(root, one.trim()) {
-            if !out.contains(&i) {
-                out.push(i);
-            }
-        }
-    }
-    out.sort_unstable();
-    out
 }

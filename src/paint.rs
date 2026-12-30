@@ -14,9 +14,9 @@
 //! metrics come from the font's own `hhea`.
 
 use crate::css::length;
+use crate::fonts::{weight_value, Fonts};
 use crate::layout::Boxes;
 use crate::raster::{Canvas, Rect, Rgba};
-use crate::fonts::{weight_value, Fonts};
 
 /// Per-element visual overrides applied at paint time.
 ///
@@ -152,7 +152,18 @@ pub fn paint(
     fonts: &Fonts,
     animator: &dyn Animator,
 ) -> Result<(), String> {
-    paint_box(canvas, root, fonts, animator, 1.0, (0.0, 0.0), None, Xform::IDENTITY)
+    paint_box(
+        canvas,
+        root,
+        fonts,
+        animator,
+        PaintState {
+            alpha: 1.0,
+            offset: (0.0, 0.0),
+            clip: None,
+            xform: Xform::IDENTITY,
+        },
+    )
 }
 
 /// An accumulated uniform scale about a fixed origin.
@@ -213,9 +224,7 @@ impl Xform {
                 origin: self.origin,
             };
         }
-        let solve = |o1: f32, o2: f32| {
-            (o2 + (o1 - o2) * scale - o1 * total) / denom
-        };
+        let solve = |o1: f32, o2: f32| (o2 + (o1 - o2) * scale - o1 * total) / denom;
         Xform {
             scale: total,
             origin: (
@@ -226,18 +235,28 @@ impl Xform {
     }
 }
 
-/// Paint a whole box tree.
+#[derive(Clone, Copy)]
+struct PaintState {
+    alpha: f32,
+    offset: (f32, f32),
+    clip: Option<Rect>,
+    xform: Xform,
+}
 
+/// Paint a whole box tree.
 fn paint_box(
     canvas: &mut Canvas,
     b: &Boxes,
     fonts: &Fonts,
     animator: &dyn Animator,
-    inherited_alpha: f32,
-    offset: (f32, f32),
-    clip: Option<Rect>,
-    xform: Xform,
+    state: PaintState,
 ) -> Result<(), String> {
+    let PaintState {
+        alpha: inherited_alpha,
+        offset,
+        clip,
+        xform,
+    } = state;
     let ov = animator.for_node(b.node_index, b.id.as_deref());
 
     // A blur applies to the element and everything inside it, so the subtree is
@@ -280,10 +299,7 @@ fn paint_box(
                 node: b.node_index,
                 with: inner,
             },
-            inherited_alpha,
-            offset,
-            clip,
-            xform,
+            state,
         )?;
         crate::raster::blur_region(&mut layer, radius, blur_clip);
         crate::raster::composite(canvas, &layer, 1.0, blur_clip);
@@ -313,12 +329,7 @@ fn paint_box(
     }
 
     let offset = (offset.0 + ov.translate.0, offset.1 + ov.translate.1);
-    let untransformed = Rect::new(
-        b.rect.x + offset.0,
-        b.rect.y + offset.1,
-        b.rect.w,
-        b.rect.h,
-    );
+    let untransformed = Rect::new(b.rect.x + offset.0, b.rect.y + offset.1, b.rect.w, b.rect.h);
 
     // A scale applies about the element's transform-origin and then carries
     // into the subtree, so it is accumulated rather than applied to this box
@@ -376,12 +387,35 @@ fn paint_box(
     // Text.
     if let Some(text) = &b.text {
         if !text.trim().is_empty() {
-            paint_text(canvas, b, text, rect, fonts, alpha, clip, xform)?;
+            paint_text(
+                canvas,
+                b,
+                text,
+                rect,
+                fonts,
+                PaintState {
+                    alpha,
+                    offset,
+                    clip,
+                    xform,
+                },
+            )?;
         }
     }
 
     for child in &b.children {
-        paint_box(canvas, child, fonts, animator, alpha, offset, clip, xform)?;
+        paint_box(
+            canvas,
+            child,
+            fonts,
+            animator,
+            PaintState {
+                alpha,
+                offset,
+                clip,
+                xform,
+            },
+        )?;
     }
     Ok(())
 }
@@ -425,10 +459,11 @@ fn paint_text(
     text: &str,
     rect: Rect,
     fonts: &Fonts,
-    alpha: f32,
-    clip: Option<Rect>,
-    xform: Xform,
+    state: PaintState,
 ) -> Result<(), String> {
+    let PaintState {
+        alpha, clip, xform, ..
+    } = state;
     let family = b.styles.get("font-family").unwrap_or("sans-serif");
     let weight = weight_value(b.styles.get("font-weight"));
     let Some(font) = fonts.resolve(family, weight) else {
@@ -562,7 +597,12 @@ mod tests {
     const COMP: &str = "/home/ctown/projects/glossa/brag-output/composition";
 
     fn ink(c: &Canvas) -> usize {
-        c.data.chunks_exact(4).filter(|p| p[3] > 0).count()
+        c.data
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .filter(|p| p[3] > 0)
+            .count()
     }
 
     fn render_synth(html_src: &str, css_src: &str, w: u32, h: u32) -> Canvas {
@@ -619,7 +659,10 @@ mod tests {
             10,
         );
         let a = c.pixel(5, 5).a;
-        assert!((55..=73).contains(&a), "0.5*0.5 should be ~25% alpha, got {a}");
+        assert!(
+            (55..=73).contains(&a),
+            "0.5*0.5 should be ~25% alpha, got {a}"
+        );
     }
 
     #[test]
@@ -697,7 +740,9 @@ mod tests {
 
     fn dark_pixels(c: &Canvas) -> usize {
         c.data
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .filter(|p| p[3] > 0 && p[0] < 100 && p[1] < 100 && p[2] < 100)
             .count()
     }
@@ -760,7 +805,9 @@ mod tests {
 
     #[test]
     fn hidden_scenes_do_not_paint() {
-        let Some((_, boxes)) = real_frame() else { return };
+        let Some((_, boxes)) = real_frame() else {
+            return;
+        };
         for id in ["s2", "s3", "s4"] {
             let s = boxes.find_id(id).unwrap();
             assert_eq!(
@@ -773,10 +820,15 @@ mod tests {
         let (c, _) = real_frame().unwrap();
         let outro_bg = c
             .data
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .filter(|p| p[0] == 27 && p[1] == 27 && p[2] == 31)
             .count();
-        assert_eq!(outro_bg, 0, "the hidden outro background leaked into frame 0");
+        assert_eq!(
+            outro_bg, 0,
+            "the hidden outro background leaked into frame 0"
+        );
     }
 }
 
@@ -822,7 +874,9 @@ mod xform_tests {
 
     #[test]
     fn cancelling_scales_do_not_divide_by_zero() {
-        let x = Xform::IDENTITY.then_scale(2.0, (10.0, 10.0)).then_scale(0.5, (90.0, 90.0));
+        let x = Xform::IDENTITY
+            .then_scale(2.0, (10.0, 10.0))
+            .then_scale(0.5, (90.0, 90.0));
         assert!((x.scale - 1.0).abs() < 1e-4);
         assert!(x.point(5.0, 5.0).0.is_finite());
     }
